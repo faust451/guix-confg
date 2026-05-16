@@ -31,6 +31,14 @@
 (use-package-modules bootloaders certs emacs emacs-xyz ratpoison suckless wm
                      xorg)
 
+(define nonguix-authorized-key
+  (plain-file "nonguix.pub"
+              "(public-key
+                (ecc
+                 (curve Ed25519)
+                 (q #C1FD53E5D4CE971933EC50C9F307AE2171A2D3B52C804642A7A35F84F3A4EA98#)
+                 )
+                )"))
 
 (define pt-container-service
   (simple-service 'pt-container-service
@@ -60,6 +68,13 @@
 (define base-desktop-services
   (modify-services %desktop-services
 		   ;; (delete gdm-service-type)
+		   (guix-service-type config =>
+				      (guix-configuration
+				       (inherit config)
+				       (substitute-urls (append (list "https://substitutes.nonguix.org")
+								%default-substitute-urls))
+				       (authorized-keys (append (list nonguix-authorized-key)
+								%default-authorized-guix-keys))))
 		   (udev-service-type
 		    config =>
 		    (udev-configuration
@@ -133,6 +148,11 @@
  (kernel linux-6.19)
  (initrd microcode-initrd)
  (firmware (list linux-firmware radeon-firmware))
+ (kernel-arguments
+  (append '("acpi_mask_gpe=0x0b"
+	    "acpi.ec_no_wakeup=1"
+            "nvme.noacpi=1")
+          %default-kernel-arguments))
  (host-name "antelope")
  (timezone "Europe/Kiev")
  (keyboard-layout
