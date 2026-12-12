@@ -1,0 +1,47 @@
+(defcfg
+  input  (device-file "/dev/input/event4")
+  output (uinput-sink "My KMonad output")
+
+allow-cmd true 
+fallthrough true)
+
+(defsrc
+  esc    1    2    3    4    5    6    7    8    9    0    -    =    bspc up
+  tab    q    w    e    r    t    y    u    i    o    p    [    ]    \ down
+  caps   a    s    d    f    g    h    j    k    l    ;    '    ret 
+  lsft   z    x    c    v    b    n    m    ,    .    /    rsft 
+  lctl   lmet   lalt       spc            ralt rmet cmp  rctl 
+)
+
+(defalias
+  bb (tap-next spc rsft)
+  bart (layer-next art)
+  bcaps (tap-next bspc lctrl)
+  bcolon (around lsft  ;)
+  tild (around lsft grv)
+  h (around lsft \\)
+  ta1 (tap-macro (around lctl g) (around lctl g))
+  slc (sticky-key 500 lsft)) 
+ 
+(deflayer base
+  esc    1    2    3    4    5    6    7    8    9    0    -    =    bspc up
+  tab	   q    w    f    p    b    ;    j    l    u    y  @bcolon @bart  @h  \
+  @bcaps     a    r    s    t    g   [   m    n    e    i    o    ret
+  @slc       z    x    c    d    v    /    k    h    ,   .   rsft
+   lmet grv   lalt   spc            ralt rmet _    _)
+
+(defalias
+  bbra (around lsft [)
+  br (around lsft ')
+  br1 (around lsft 9)
+  br2 (around lsft 8)
+  )
+
+(deflayer art
+  esc      1    2    3    4    5    6    7    8    9    0    -    =    bspc up
+  tab	 @bbra  [   @br1    p    b    j    j    l    u    y    [    ]   \ down
+  @bcaps     ' @br  @br2    t    g    m    m    n    e    i    o    ret
+  lsft       z    x    c    d    v    /    k    h    ,   .   rsft
+  lctl     lmet lalt           @bb            ralt rmet _    _
+)
+

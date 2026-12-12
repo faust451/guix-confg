@@ -9,4 +9,6 @@
        (channel
         (name 'moon)
         (url "file:///home/moon/guix-packages"))
-       %default-channels)
+       (list (channel
+              (inherit %default-guix-channel)
+              (url "https://codeberg.org/guix/guix.git"))))

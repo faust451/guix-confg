@@ -1,35 +1,32 @@
-;; This is an operating system configuration template
-;; for a "desktop" setup without full-blown desktop
-;; environments.
+;; Service and helper definitions for the lightweight desktop config.
+;; Imported from system.scm via (use-modules (services)).
+;; Reconfigure with: sudo guix system reconfigure -L ~/.config/guix/modules ~/.config/guix/system.scm
 
-(use-modules
- (srfi srfi-1)
- (gnu)
- (gnu services databases)
- (gnu packages databases)
- (gnu services sysctl)
- (gnu services shepherd)
- (gnu packages shells)
- (gnu packages xfce)
- (gnu packages lxde)
- (gnu packages terminals)
- (gnu services sddm)
- (gnu services xorg)
- (gnu packages audio)
- (gnu packages linux)
- (gnu services docker)   ;; <--- 1. Add this import
- (gnu packages docker)
- (gnu home services sound)
- (gnu packages networking)
- (gnu packages freedesktop)
- (gnu packages web-browsers)
- (gnu packages haskell-apps)
- (nongnu packages linux)
- (nongnu system linux-initrd))
-
-(use-service-modules desktop)
-(use-package-modules bootloaders certs emacs emacs-xyz ratpoison suckless wm
-                     xorg)
+(define-module (services)
+  #:use-module (srfi srfi-1)
+  #:use-module (guix)
+  #:use-module (guix gexp)
+  #:use-module (gnu)
+  #:use-module (gnu services)
+  #:use-module (gnu services base)
+  #:use-module (gnu services desktop)
+  #:use-module (gnu services xorg)
+  #:use-module (gnu services sysctl)
+  #:use-module (gnu services shepherd)
+  #:use-module (gnu services databases)
+  #:use-module (gnu packages databases)
+  #:use-module (gnu packages window-management)
+  #:use-module (gnu packages bash)
+  #:use-module (gnu packages haskell-apps)
+  #:export (nonguix-authorized-key
+            pt-container-service
+            keyboard-udev-rule
+            base-desktop-services
+            pt-postgres-roles
+            redis-service
+            postgres-service
+            increase-inotify-watches
+            all-services))
 
 (define nonguix-authorized-key
   (plain-file "nonguix.pub"
@@ -55,6 +52,7 @@
                               ;; Optional: Log stdout/stderr to a file
                               #:log-file "/var/log/practitest-container.log"))
                     (stop #~(make-kill-destructor))))))
+
 (define keyboard-udev-rule
   (udev-rule
    "101-annepro.rules"
@@ -62,12 +60,13 @@
     "ACTION==\"add\", SUBSYSTEM==\"input\", "
     "ATTRS{phys}==\"04:7b:cb:cb:70:e9\", "
     "ATTRS{name}==\"Keychron K6 Pro Keyboard\", "
-    "RUN+=\"/run/setuid-programs/su - moon -c '/home/moon/.guix-home/profile/bin/herd enable kmonad-laptop-service; /home/moon/.guix-home/profile/bin/herd start kmonad-laptop-service'\", "
+    "RUN+=\"/run/setuid-programs/su - moon -c '/home/moon/.guix-home/profile/bin/herd enable kmonad-blue; /home/moon/.guix-home/profile/bin/herd start kmonad-blue'\", "
     "SYMLINK+=\"keychorn\", ")))
 
 (define base-desktop-services
   (modify-services %desktop-services
-		   ;; (delete gdm-service-type)
+		   ;; greetd (below) launches sway directly instead of GDM.
+		   (delete gdm-service-type)
 		   (guix-service-type config =>
 				      (guix-configuration
 				       (inherit config)
@@ -102,7 +101,7 @@
 (define postgres-service
   (service postgresql-service-type
 	   (postgresql-configuration
-	    (postgresql postgresql-13)
+	    (postgresql postgresql-14)
 	    ;; (data-directory "/var/lib/postgres/pg-data")
 	    (config-file
 	     (postgresql-config-file
@@ -116,19 +115,38 @@
                   sysctl-service-type
                   '(("fs.inotify.max_user_watches" . "524288"))))
 
-(define sservices
+(define all-services
   (append
    base-desktop-services
    (list
-    pt-container-service
     increase-inotify-watches
+    ;; Text login on VT7 that starts sway straight away; sway's stderr goes
+    ;; to ~/.sway.log so a failed start can be debugged from a TTY.
+    (service greetd-service-type
+             (greetd-configuration
+              (terminals
+               (list (greetd-terminal-configuration
+                      (terminal-vt "7")
+                      (terminal-switch #t)
+                      (default-session-command
+                       (greetd-agreety-session
+                        (command
+                         (greetd-user-session
+                          (command (file-append bash "/bin/bash"))
+                          (command-args
+                           (list "-lc"
+                                 #~(string-append
+                                    "exec " #$sway "/bin/sway"
+                                    " 2>\"$HOME/.sway.log\"")))
+                          (xdg-session-type "wayland")
+                          (extra-env '(("XDG_CURRENT_DESKTOP" . "sway"))))))))))))
     (simple-service 'my-ibus-ch-env session-environment-service-type
                     '(("XDG_CURRENT_DESKTOP" . "sway")))
     ;; (service sddm-service-type
     ;;          (sddm-configuration
     ;;           (display-server "wayland")
     ;; 	      (session-command (local-file
-    ;;                             "./wayland-session"
+    ;;                             "../wayland-session"
     ;;                             #:recursive? #t))))
     (service screen-locker-service-type
              (screen-locker-configuration
@@ -139,96 +157,3 @@
     (service bluetooth-service-type
              (bluetooth-configuration
                (auto-enable? #t))))))
-
- 
-;; (display (length (cdr (cdr sservices))))
-
-
-(operating-system
- (kernel linux-6.19)
- (initrd microcode-initrd)
- (firmware (list linux-firmware radeon-firmware))
- (kernel-arguments
-  (append '("acpi_mask_gpe=0x0b"
-	    "acpi.ec_no_wakeup=1"
-            "nvme.noacpi=1")
-          %default-kernel-arguments))
- (host-name "antelope")
- (timezone "Europe/Kiev")
- (keyboard-layout
-  (keyboard-layout "us,ru" #:options '("grp:ctrl_alt_toggle")))
-  
- (hosts-file
-  ;; Create a /etc/hosts file with aliases for "localhost"
-  ;; and "mymachine", as well as for Facebook servers.
-  (plain-file "hosts"
-              (string-append (local-host-aliases host-name)
-			     "")))
- ;; Use the UEFI variant of GRUB with the EFI System
- ;; Partition mounted on /boot/efi.
- (bootloader (bootloader-configuration
-              (bootloader grub-efi-bootloader)
-              (targets '("/boot/efi"))))
-
- ;; Assume the target root file system is la
- ;; and the EFI System Partition has UUID 1234-ABCD.
- (file-systems (append
-                (list (file-system
-		       (device (file-system-label "root"))
-		       (mount-point "/")
-		       (type "ext4"))
-                      (file-system
-		       (device (file-system-label "BOOT"))
-		       (mount-point "/boot/efi")
-		       (type "vfat")))
-                %base-file-systems))
-
- (swap-devices
-  (list
-   (swap-space
-    (target (file-system-label "swap")))))
-
- (users (cons (user-account
-	       (name "moon")
-	       (comment "")
-	       (shell (file-append zsh "/bin/zsh")) 
-	       (group "users")
-	       (supplementary-groups '("wheel" "input" "netdev"
-				       "audio" "video")))
-              %base-user-accounts))
-
- ;; Add a bunch of window managers; we can choose one at
- ;; the log-in screen with F1.
- (packages (append (list
-                    ;; window managers
-                    ratpoison i3-wm i3status dmenu
-		    stumpwm
-		    zsh
-		    xfce
-		    lxde
-		    sway
-		    swayidle
-		    swaylock
-                    hikari
-		    cagebreak
-		    kmonad
-		    velox
-		    bluez
-		    pipewire
-		    wireplumber 
-		    blueman
-                    ;; terminal emulator
-		    xdg-desktop-portal-wlr
-		    xdg-desktop-portal
-		    pipewire
-                    foot
-                    ;; for HTTPS access
-                    )
-                   %base-packages))
-
- ;; Use the "desktop" services, which include the X11
- ;; log-in service, networking with NetworkManager, and more.
- (services sservices)
-
- ;; Allow resolution of '.local' host names with mDNS.
- (name-service-switch %mdns-host-lookup-nss))
