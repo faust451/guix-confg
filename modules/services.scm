@@ -53,15 +53,23 @@
                               #:log-file "/var/log/practitest-container.log"))
                     (stop #~(make-kill-destructor))))))
 
+;; Starts the user's kmonad-blue Shepherd service when the Keychron connects.
+;; Matches only the event node (not the parent input device) so RUN fires once,
+;; and talks to the user's Shepherd socket directly since udev runs as root.
+(define %kmonad-user "moon")
+(define %kmonad-uid "1000")
+
 (define keyboard-udev-rule
   (udev-rule
-   "101-annepro.rules"
+   "90-keychron.rules"
    (string-append
-    "ACTION==\"add\", SUBSYSTEM==\"input\", "
-    "ATTRS{phys}==\"04:7b:cb:cb:70:e9\", "
+    "ACTION==\"add\", SUBSYSTEM==\"input\", KERNEL==\"event*\", "
+    "ATTRS{uniq}==\"6c:93:08:62:b0:d7\", "
     "ATTRS{name}==\"Keychron K6 Pro Keyboard\", "
-    "RUN+=\"/run/setuid-programs/su - moon -c '/home/moon/.guix-home/profile/bin/herd enable kmonad-blue; /home/moon/.guix-home/profile/bin/herd start kmonad-blue'\", "
-    "SYMLINK+=\"keychorn\", ")))
+    "SYMLINK+=\"keychorn\", "
+    "RUN+=\"/home/" %kmonad-user "/.guix-home/profile/bin/herd"
+    " -s /run/user/" %kmonad-uid "/shepherd/socket"
+    " start kmonad-blue\"\n")))
 
 (define base-desktop-services
   (modify-services %desktop-services

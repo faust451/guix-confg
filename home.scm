@@ -89,6 +89,11 @@
   (services
    (append (list
 	    kmonad-services
+	    ;; Use packages straight from the working tree, so updating them
+	    ;; doesn't require a 'guix pull'.
+	    (simple-service 'guix-package-path
+			    home-environment-variables-service-type
+			    '(("GUIX_PACKAGE_PATH" . "$HOME/guix-packages/modules")))
 	    ;; Session D-Bus + PipeWire: needed for screen sharing via
 	    ;; xdg-desktop-portal-wlr (and for audio).
 	    (service home-dbus-service-type)
