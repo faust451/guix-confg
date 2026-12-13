@@ -4,6 +4,7 @@
 
 (define-module (services)
   #:use-module (srfi srfi-1)
+  #:use-module (srfi srfi-9)
   #:use-module (guix)
   #:use-module (guix gexp)
   #:use-module (gnu)
@@ -18,6 +19,8 @@
   #:use-module (gnu packages window-management)
   #:use-module (gnu packages bash)
   #:use-module (gnu packages haskell-apps)
+  #:use-module (gnu system linux-container)
+  #:use-module (pt-container)
   #:export (nonguix-authorized-key
             pt-container-service
             keyboard-udev-rule
@@ -37,19 +40,36 @@
                  )
                 )"))
 
+;; `container-script' is monadic, so it can't go in a gexp directly;
+;; this compiler lets #$(system-container-script some-os) build it.
+;; Containers share the host network.
+(define-record-type <system-container-script>
+  (system-container-script os)
+  system-container-script?
+  (os system-container-script-os))
+
+(define-gexp-compiler (system-container-script-compiler
+                       (script <system-container-script>) system target)
+  (container-script (system-container-script-os script)
+                    #:shared-network? #t))
+
+;; Runs pt-container-os (modules/pt-container.scm) as a system container.
+;; The container script is built at reconfigure time and is a real dependency
+;; of the system, so it is never garbage-collected out from under the service.
+;; Not started at boot:  sudo herd start practitest / sudo herd stop practitest
 (define pt-container-service
   (simple-service 'pt-container-service
                   shepherd-root-service-type
                   (list
                    (shepherd-service
-                    (provision '(practitest)) ;; This is the name you will use with 'herd start ...'
-                    (requirement '(networking)) ;; Wait for network before starting
-                    (documentation "Runs the specific Guix container script.")
-                    ;; Shepherd runs as root by default.
-                    ;; We use make-forkexec-constructor to run the executable.
+                    (provision '(practitest))
+                    (requirement '(networking user-processes))
+                    (documentation "Run the PractiTest Guix system container.")
+                    (auto-start? #f)
                     (start #~(make-forkexec-constructor
-                              '("/gnu/store/l0adc3dcm08rvbisjwq0ws83gxzwh18v-run-container")
-                              ;; Optional: Log stdout/stderr to a file
+                              ;; Shared network: Postgres (5432) and Redis
+                              ;; (6379) are reachable on the host's localhost.
+                              (list #$(system-container-script pt-container-os))
                               #:log-file "/var/log/practitest-container.log"))
                     (stop #~(make-kill-destructor))))))
 
