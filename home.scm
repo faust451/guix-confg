@@ -12,6 +12,7 @@
 	     (gnu home services shells)
 	     (gnu home services desktop)
 	     (gnu home services sound)
+	     (gnu home services ssh)
 	     (gnu packages xdisorg)
              (guix gexp))
 
@@ -92,6 +93,9 @@
 	    ;; xdg-desktop-portal-wlr (and for audio).
 	    (service home-dbus-service-type)
 	    (service home-pipewire-service-type)
+	    ;; Remembers key passphrases; keys are added on first use via
+	    ;; AddKeysToAgent in ~/.ssh/config.
+	    (service home-ssh-agent-service-type)
 	    ;; Dotfiles kept in this repo, linked into ~/.config.
 	    (service home-xdg-configuration-files-service-type
 		     `(("foot/foot.ini" ,(local-file "files/foot/foot.ini"))
