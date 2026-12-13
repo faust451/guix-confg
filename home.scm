@@ -7,7 +7,6 @@
 (use-modules (gnu home)
 	     (gnu packages)
 	     (gnu packages haskell-apps)
-	     (gnu packages terminals)
 	     (gnu home services)
 	     (gnu home services shepherd)
 	     (gnu home services shells)
@@ -16,58 +15,29 @@
 	     (gnu packages xdisorg)
              (guix gexp))
 
-(define kmonad-laptop-service
-  (simple-service
-    'kmonad-laptop-service
-    home-shepherd-service-type
-    (list
-     (shepherd-service
-      (provision '(kmonad-laptop))
-      (requirement '()) ; optionally add 'user-login' etc.
-      (documentation "Run kmonad for the laptop keyboard.")
-      (start #~(make-forkexec-constructor
-                (list #$(file-append kmonad "/bin/kmonad")
-		      "-l" "warn"
-                      (string-append (getenv "HOME") "/.config/kmonad/kconf.kbd"))))
-      (stop #~(make-kill-destructor))))))
+(define (kmonad-shepherd-service name config)
+  (shepherd-service
+   (provision (list name))
+   (documentation "Run kmonad.")
+   (start #~(make-forkexec-constructor
+             (list #$(file-append kmonad "/bin/kmonad")
+                   "-l" "warn"
+                   #$config)))
+   (stop #~(make-kill-destructor))))
 
-(define kmonad-blue-service
+(define kmonad-services
   (simple-service
-    'kmonad-blue-service
-    home-shepherd-service-type
-    (list
-     (shepherd-service
-      (provision '(kmonad-blue))
-      (requirement '()) ; optionally add 'user-login' etc.
-      (documentation "Run kmonad for the blue keyboard.")
-      (start #~(make-forkexec-constructor
-                (list #$(file-append kmonad "/bin/kmonad")
-		      "-l" "warn"
-                      (string-append (getenv "HOME") "/.config/kmonad/kconf-blue.kbd"))))
-      (stop #~(make-kill-destructor))))))
-
-(define foot-service
-  (simple-service
-   'foot-service
+   'kmonad-services
    home-shepherd-service-type
-   (list
-    (shepherd-service
-     (provision '(foot))
-     (requirement '())		    ; optionally add 'user-login' etc.
-     (documentation "Run foot server")
-     (start #~(make-forkexec-constructor
-               (list #$(file-append foot "/bin/foot")
-                     "--server" "-d" "info"
-		     "-c" (string-append (getenv "HOME") "/.config/foot/foot.ini"))
-	       #:environment-variables
-               (append
-		(default-environment-variables)
-		(filter string?
-			(map (lambda (var)
-			       (let ((val (getenv var)))
-				 (and val (string-append var "=" val))))
-			     '("SWAYSOCK" "WAYLAND_DISPLAY" "XDG_RUNTIME_DIR"))))))
-     (stop #~(make-kill-destructor))))))
+   (list (kmonad-shepherd-service 'kmonad-laptop
+                                  (local-file "files/kmonad/kconf.kbd"))
+         ;; Started by the udev rule in modules/services.scm when the
+         ;; Keychron is plugged in.
+         (shepherd-service
+          (inherit (kmonad-shepherd-service
+                    'kmonad-blue
+                    (local-file "files/kmonad/kconf-blue.kbd")))
+          (auto-start? #f)))))
 
 (define zsh-config
    (plain-file "zshrc-config"
@@ -117,9 +87,7 @@
  
   (services
    (append (list
-	    kmonad-laptop-service
-	    kmonad-blue-service
-	    foot-service
+	    kmonad-services
 	    ;; Session D-Bus + PipeWire: needed for screen sharing via
 	    ;; xdg-desktop-portal-wlr (and for audio).
 	    (service home-dbus-service-type)
@@ -127,9 +95,11 @@
 	    ;; Dotfiles kept in this repo, linked into ~/.config.
 	    (service home-xdg-configuration-files-service-type
 		     `(("foot/foot.ini" ,(local-file "files/foot/foot.ini"))
-		       ("kmonad/kconf.kbd" ,(local-file "files/kmonad/kconf.kbd"))
-		       ("kmonad/kconf-blue.kbd"
-			,(local-file "files/kmonad/kconf-blue.kbd"))
+		       ("sway/config" ,(local-file "files/sway/config"))
+		       ;; #:recursive? keeps the executable bit.
+		       ("sway/toggle-record.sh"
+			,(local-file "files/sway/toggle-record.sh"
+				     #:recursive? #t))
 		       ("xdg-desktop-portal/portals.conf"
 			,(local-file "files/xdg-desktop-portal/portals.conf"))))
 	    (service home-zsh-service-type
